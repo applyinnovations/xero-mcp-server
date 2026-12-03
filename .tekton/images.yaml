@@ -1,3 +1,6 @@
+# Pushes to main: build the Dockerfile with no credentials, then publish the
+# OCI archive. dockerfile-build-v1 reads source strictly as BuildKit
+# build-context data and never executes binaries from local-nvme.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -19,8 +22,6 @@ spec:
     serviceAccountName: tekton-build-sa
     podTemplate:
       automountServiceAccountToken: false
-      nodeSelector:
-        storage.xlab.now/fast-local: 'true'
   taskRunSpecs:
   - pipelineTaskName: build
     podTemplate:
@@ -31,9 +32,10 @@ spec:
     params:
     - name: revision
       type: string
+    # source (BuildKit context data) and artifacts (OCI archive) are directories
+    # of one local-nvme claim so the run provisions one volume instead of two.
     workspaces:
-    - name: source
-    - name: artifacts
+    - name: work
     - name: docker-config
     tasks:
     - name: clone
@@ -54,7 +56,8 @@ spec:
         value: none
       workspaces:
       - name: output
-        workspace: source
+        workspace: work
+        subPath: source
     # Builds the Dockerfile, whose build stage also runs the tests and lint.
     # No credentials here; the archive goes to publish.
     - name: build
@@ -66,8 +69,8 @@ spec:
         - {name: name, value: dockerfile-build-v1}
         - {name: namespace, value: tekton-buildkit}
       workspaces:
-      - {name: source, workspace: source}
-      - {name: artifacts, workspace: artifacts}
+      - {name: source, workspace: work, subPath: source}
+      - {name: artifacts, workspace: work, subPath: artifacts}
     - name: publish
       runAfter: [build]
       taskRef:
@@ -84,28 +87,22 @@ spec:
       - name: ARCHIVE_SHA256
         value: $(tasks.build.results.ARCHIVE_SHA256)
       workspaces:
-      - {name: artifacts, workspace: artifacts}
+      - {name: artifacts, workspace: work, subPath: artifacts}
       - {name: docker-config, workspace: docker-config}
     results:
     - name: IMAGE_DIGEST
       value: $(tasks.publish.results.IMAGE_DIGEST)
   workspaces:
-  - name: source
+  # BuildKit context data (2Gi) and OCI archive handoff (2Gi) in one
+  # local-nvme claim; zero scripts/binaries executed from local-nvme.
+  - name: work
     volumeClaimTemplate:
       spec:
         accessModes: [ReadWriteOnce]
-        storageClassName: scratch-local
+        storageClassName: local-nvme
         resources:
           requests:
-            storage: 2Gi
-  - name: artifacts
-    volumeClaimTemplate:
-      spec:
-        accessModes: [ReadWriteOnce]
-        storageClassName: scratch-local
-        resources:
-          requests:
-            storage: 2Gi
+            storage: 4Gi
   - name: docker-config
     secret:
       secretName: registry-push-xero-mcp-server

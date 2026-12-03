@@ -1,3 +1,7 @@
+# Pull requests to main: build the Dockerfile exactly as images.yaml does,
+# with no credentials. The archive is not published (written to emptyDir).
+# dockerfile-build-v1 reads source strictly as BuildKit build-context data and
+# never executes binaries from local-nvme.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -19,8 +23,6 @@ spec:
     serviceAccountName: tekton-build-sa
     podTemplate:
       automountServiceAccountToken: false
-      nodeSelector:
-        storage.xlab.now/fast-local: 'true'
   taskRunSpecs:
   - pipelineTaskName: verify
     podTemplate:
@@ -68,19 +70,16 @@ spec:
       - {name: source, workspace: source}
       - {name: artifacts, workspace: artifacts}
   workspaces:
+  # Read-only BuildKit context handoff from git-clone-v1 to dockerfile-build-v1
+  # (no scripts/binaries executed from local-nvme).
   - name: source
     volumeClaimTemplate:
       spec:
         accessModes: [ReadWriteOnce]
-        storageClassName: scratch-local
+        storageClassName: local-nvme
         resources:
           requests:
             storage: 2Gi
+  # PR runs do not publish the archive; keep it pod-local on emptyDir.
   - name: artifacts
-    volumeClaimTemplate:
-      spec:
-        accessModes: [ReadWriteOnce]
-        storageClassName: scratch-local
-        resources:
-          requests:
-            storage: 2Gi
+    emptyDir: {}
