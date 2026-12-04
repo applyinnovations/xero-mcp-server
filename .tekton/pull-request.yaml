@@ -1,7 +1,8 @@
-# Pull requests to main: build the Dockerfile exactly as images.yaml does,
-# with no credentials. The archive is not published (written to emptyDir).
-# dockerfile-build-v1 reads source strictly as BuildKit build-context data and
-# never executes binaries from local-nvme.
+# Pull requests to main: build the Dockerfile in clone mode (pod-local emptyDir
+# checkout, basic-auth isolated to the central clone step) exactly as
+# images.yaml does, with no publishing credentials. The archive is not
+# published (written to pod-local emptyDir). Zero PVCs so every PR run unpins
+# across workers.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -34,52 +35,31 @@ spec:
     - name: revision
       type: string
     workspaces:
-    - name: source
+    - name: basic-auth
     - name: artifacts
     tasks:
-    - name: clone
-      taskRef:
-        resolver: cluster
-        params:
-        - {name: kind, value: task}
-        - {name: name, value: git-clone-v1}
-        - {name: namespace, value: tekton-pipelines}
-      params:
-      - name: url
-        value: https://github.com/applyinnovations/xero-mcp-server
-      - name: revision
-        value: $(params.revision)
-      - name: expectedCommitSha
-        value: $(params.revision)
-      - name: objectFilter
-        value: none
-      workspaces:
-      - name: output
-        workspace: source
-    # Builds the Dockerfile exactly as images.yaml does; its build stage runs
-    # npm run build, npm test and npm run lint. The archive is not published.
+    # Builds the Dockerfile in clone mode exactly as images.yaml does; its
+    # build stage runs npm run build, npm test and npm run lint. The archive is
+    # not published.
     - name: verify
-      runAfter: [clone]
       taskRef:
         resolver: cluster
         params:
         - {name: kind, value: task}
         - {name: name, value: dockerfile-build-v1}
         - {name: namespace, value: tekton-buildkit}
+      params:
+      - name: URL
+        value: https://github.com/applyinnovations/xero-mcp-server.git
+      - name: REVISION
+        value: $(params.revision)
       workspaces:
-      - {name: source, workspace: source}
+      - {name: basic-auth, workspace: basic-auth}
       - {name: artifacts, workspace: artifacts}
   workspaces:
-  # Read-only BuildKit context handoff from git-clone-v1 to dockerfile-build-v1
-  # (no scripts/binaries executed from local-nvme).
-  - name: source
-    volumeClaimTemplate:
-      spec:
-        accessModes: [ReadWriteOnce]
-        storageClassName: local-nvme
-        resources:
-          requests:
-            storage: 2Gi
+  - name: basic-auth
+    secret:
+      secretName: '{{ git_auth_secret }}'
   # PR runs do not publish the archive; keep it pod-local on emptyDir.
   - name: artifacts
     emptyDir: {}
