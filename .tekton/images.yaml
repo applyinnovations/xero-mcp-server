@@ -1,6 +1,9 @@
-# Pushes to main: build the Dockerfile with no credentials, then publish the
-# OCI archive. dockerfile-build-v1 reads source strictly as BuildKit
-# build-context data and never executes binaries from local-nvme.
+# Pushes to main: build the Dockerfile in clone mode (pod-local emptyDir
+# checkout, basic-auth isolated to the central clone step) and stage the OCI
+# image to registry.xlab.now/staging/xero-mcp-server/ (staging-registry
+# mounted only in the post-build stage-image step), then oci-publish-v1 copies
+# it by digest to registry.xlab.now/xero-mcp-server. Zero PVCs so every pod
+# unpins across workers.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -32,45 +35,34 @@ spec:
     params:
     - name: revision
       type: string
-    # source (BuildKit context data) and artifacts (OCI archive) are directories
-    # of one local-nvme claim so the run provisions one volume instead of two.
+    # Zero PVCs: dockerfile-build-v1 clones into its own emptyDir and stages
+    # the OCI image in registry.xlab.now/staging/xero-mcp-server/ for
+    # oci-publish-v1 (SOURCE_IMAGE by digest).
     workspaces:
-    - name: work
+    - name: basic-auth
+    - name: staging-registry
     - name: docker-config
     tasks:
-    - name: clone
-      taskRef:
-        resolver: cluster
-        params:
-        - {name: kind, value: task}
-        - {name: name, value: git-clone-v1}
-        - {name: namespace, value: tekton-pipelines}
-      params:
-      - name: url
-        value: https://github.com/applyinnovations/xero-mcp-server
-      - name: revision
-        value: $(params.revision)
-      - name: expectedCommitSha
-        value: $(params.revision)
-      - name: objectFilter
-        value: none
-      workspaces:
-      - name: output
-        workspace: work
-        subPath: source
-    # Builds the Dockerfile, whose build stage also runs the tests and lint.
-    # No credentials here; the archive goes to publish.
+    # Builds the Dockerfile in clone mode; its build stage also runs the tests
+    # and lint. No publishing credentials in the build step; stage-image pushes
+    # to staging/ after the build step exits.
     - name: build
-      runAfter: [clone]
       taskRef:
         resolver: cluster
         params:
         - {name: kind, value: task}
         - {name: name, value: dockerfile-build-v1}
         - {name: namespace, value: tekton-buildkit}
+      params:
+      - name: URL
+        value: https://github.com/applyinnovations/xero-mcp-server.git
+      - name: REVISION
+        value: $(params.revision)
+      - name: STAGE_NAME
+        value: xero-mcp-server
       workspaces:
-      - {name: source, workspace: work, subPath: source}
-      - {name: artifacts, workspace: work, subPath: artifacts}
+      - {name: basic-auth, workspace: basic-auth}
+      - {name: staging-registry, workspace: staging-registry}
     - name: publish
       runAfter: [build]
       taskRef:
@@ -83,26 +75,21 @@ spec:
       - name: IMAGE
         value: registry.xlab.now/xero-mcp-server
       - name: COMMIT_SHA
-        value: $(tasks.clone.results.COMMIT_SHA)
-      - name: ARCHIVE_SHA256
-        value: $(tasks.build.results.ARCHIVE_SHA256)
+        value: $(params.revision)
+      - name: SOURCE_IMAGE
+        value: $(tasks.build.results.STAGED_IMAGE)
       workspaces:
-      - {name: artifacts, workspace: work, subPath: artifacts}
       - {name: docker-config, workspace: docker-config}
     results:
     - name: IMAGE_DIGEST
       value: $(tasks.publish.results.IMAGE_DIGEST)
   workspaces:
-  # BuildKit context data (2Gi) and OCI archive handoff (2Gi) in one
-  # local-nvme claim; zero scripts/binaries executed from local-nvme.
-  - name: work
-    volumeClaimTemplate:
-      spec:
-        accessModes: [ReadWriteOnce]
-        storageClassName: local-nvme
-        resources:
-          requests:
-            storage: 4Gi
+  - name: basic-auth
+    secret:
+      secretName: '{{ git_auth_secret }}'
+  - name: staging-registry
+    secret:
+      secretName: registry-staging
   - name: docker-config
     secret:
       secretName: registry-push-xero-mcp-server
