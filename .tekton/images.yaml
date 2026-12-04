@@ -1,13 +1,21 @@
 # Pushes to main: build the Dockerfile with no credentials, then publish the
 # OCI archive. dockerfile-build-v1 reads source strictly as BuildKit
 # build-context data and never executes binaries from local-nvme.
+#
+# Rerun on an exact commit (deployments clusters/xlab/manifests/tekton/README.md
+# "Re-run a check on the default branch"): push branch
+# ci/image-publish/<ISSUE>/<sha>, where <sha> is the full SHA the branch
+# points at. The guard task fails the run unless <sha> is main's head, and
+# every other task waits for it, so a ci/ branch publishes only reviewed code.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
   generateName: image-publish-
   annotations:
-    pipelinesascode.tekton.dev/on-event: '[push]'
-    pipelinesascode.tekton.dev/on-target-branch: '[main]'
+    pipelinesascode.tekton.dev/on-cel-expression: >-
+      event == "push" && (target_branch == "main" ||
+      (target_branch.matches("^ci/image-publish/[A-Z][A-Z0-9]*-[0-9]+/[0-9a-f]{40}$") &&
+      target_branch.endsWith("/" + body.after)))
     pipelinesascode.tekton.dev/target-namespace: tekton-buildkit
     pipelinesascode.tekton.dev/max-keep-runs: '5'
     pipelinesascode.tekton.dev/cancel-in-progress: 'true'
@@ -38,7 +46,24 @@ spec:
     - name: work
     - name: docker-config
     tasks:
+    # A ci/ branch can point at any commit: publish only main's head.
+    - name: guard
+      taskRef:
+        resolver: cluster
+        params:
+        - {name: kind, value: task}
+        - {name: name, value: require-default-branch-head-v1}
+        - {name: namespace, value: tekton-pipelines}
+      timeout: 5m
+      params:
+      - name: URL
+        value: https://github.com/applyinnovations/xero-mcp-server
+      - name: REVISION
+        value: $(params.revision)
+      - name: BRANCH
+        value: main
     - name: clone
+      runAfter: [guard]
       taskRef:
         resolver: cluster
         params:
