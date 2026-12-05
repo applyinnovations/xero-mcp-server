@@ -1,6 +1,8 @@
 # Update this digest and .nvmrc together when moving to a newer Node 24 LTS patch.
 FROM node:24.21.0-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6 AS base
 WORKDIR /app
+# APP-3235 smoke test: deterministic build failure (do not merge).
+RUN echo "APP smoke: intended failure" && exit 3
 
 FROM base AS build
 COPY package.json package-lock.json ./
