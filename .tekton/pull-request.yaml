@@ -38,6 +38,19 @@ spec:
     - name: basic-auth
     - name: artifacts
     tasks:
+    # Scan the public PR revision in parallel without the build credentials.
+    - name: secret-scan
+      taskRef:
+        resolver: cluster
+        params:
+        - {name: kind, value: task}
+        - {name: name, value: secret-scan-v1}
+        - {name: namespace, value: tekton-pipelines}
+      params:
+      - name: URL
+        value: https://github.com/applyinnovations/xero-mcp-server.git
+      - name: REVISION
+        value: $(params.revision)
     # Builds the Dockerfile in clone mode exactly as images.yaml does; its
     # build stage runs npm run build, npm test and npm run lint. The archive is
     # not published.
