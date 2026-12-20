@@ -595,7 +595,11 @@ workspace. Main pushes build the Dockerfile (including build/tests/lint) and pus
 `registry.registry.svc.cluster.local/xero-mcp-server:<full-SHA>` using the existing
 registry credential and BuildKit cache. PaC handles GitHub checks, cancellation
 and retention of five runs per workflow; no separate listener or reporting service
-is needed. Registration lives in `xlab-deployments` with default-branch pipeline
+is needed. To rerun a failed main push check, push branch
+`ci/image-publish/<ISSUE>/<sha>` pointing at `<sha>`; its first task fails the
+run unless `<sha>` is main's head, so it never publishes other code (deployments
+`clusters/xlab/manifests/tekton/README.md`, "Re-run a check on the default branch").
+Registration lives in `xlab-deployments` with default-branch pipeline
 provenance. PipelineRun results expose the image digest; deployments should pin
 that tested digest. The shared builder/registry do not enforce immutable SHA tags
 against a rebuild, and the current semver pruner skips SHA-only repositories.
