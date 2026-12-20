@@ -1,8 +1,13 @@
-# Pull requests to main: build the Dockerfile in clone mode (pod-local emptyDir
-# checkout, basic-auth isolated to the central clone step) exactly as
-# images.yaml does, with no publishing credentials. The archive is not
-# published (written to pod-local emptyDir). Zero PVCs so every PR run unpins
-# across workers.
+# Pull requests to main:
+# - secret-scan runs in parallel without build credentials.
+# - scope clones into a pod-local emptyDir (basic-auth isolated to the central
+#   git-clone StepAction) and runs scripts/pr-scope.sh without credentials to
+#   fast-skip verify on docs-only (**/*.md, docs/**) PRs while failing safe
+#   (running verify) on mixed, code-to-docs rename, or uncertain diffs.
+# - verify builds the Dockerfile in clone mode (pod-local emptyDir checkout,
+#   basic-auth isolated to the central clone step) exactly as images.yaml does,
+#   with no publishing credentials. The archive is not published (written to
+#   pod-local emptyDir). Zero PVCs so every PR run unpins across workers.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -25,6 +30,11 @@ spec:
     podTemplate:
       automountServiceAccountToken: false
   taskRunSpecs:
+  - pipelineTaskName: scope
+    podTemplate:
+      securityContext:
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
   - pipelineTaskName: verify
     podTemplate:
       hostUsers: false
@@ -51,10 +61,104 @@ spec:
         value: https://github.com/applyinnovations/xero-mcp-server.git
       - name: REVISION
         value: $(params.revision)
+    # Lightweight scope check: clones full commit/tree history (blob:none) into
+    # a pod-local emptyDir with basic-auth isolated to the leading git-clone
+    # StepAction, then runs scripts/pr-scope.sh without credentials.
+    - name: scope
+      params:
+      - name: revision
+        value: $(params.revision)
+      workspaces:
+      - {name: basic-auth, workspace: basic-auth}
+      taskSpec:
+        params:
+        - name: revision
+          type: string
+        workspaces:
+        - name: basic-auth
+          readOnly: true
+        results:
+        - name: RUN_VERIFY
+          description: Whether verify must run ("true") or can fast-skip on docs-only PRs ("false").
+        volumes:
+        - name: checkout
+          emptyDir:
+            sizeLimit: 512Mi
+        steps:
+        - name: clone
+          ref:
+            name: git-clone
+          timeout: 5m
+          computeResources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          workspaces:
+          - name: basic-auth
+          params:
+          - name: outputVolume
+            value: checkout
+          - name: url
+            value: https://github.com/applyinnovations/xero-mcp-server.git
+          - name: revision
+            value: $(params.revision)
+          - name: expectedCommitSha
+            value: $(params.revision)
+          - name: depth
+            value: '0'
+          - name: objectFilter
+            value: blob:none
+          - name: additionalRefspecs
+            value: +refs/heads/main:refs/remotes/origin/ci-base
+          - name: basicAuthBound
+            value: $(workspaces.basic-auth.bound)
+          - name: basicAuthPath
+            value: $(workspaces.basic-auth.path)
+        # No credentials from here on.
+        - name: classify
+          timeout: 2m
+          image: docker.io/alpine/git:2.47.2@sha256:062a01ad7a0eb17cff382bc5e26086b4d710e56dfdfdf001109a49b6d9bd378c
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          computeResources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+          - name: checkout
+            mountPath: /workspace/checkout
+            readOnly: true
+          env:
+          - name: RESULT_PATH
+            value: $(results.RUN_VERIFY.path)
+          workingDir: /workspace/checkout
+          script: |
+            #!/bin/sh
+            set -eu
+            sh /workspace/checkout/scripts/pr-scope.sh --base refs/remotes/origin/ci-base --result "${RESULT_PATH}"
     # Builds the Dockerfile in clone mode exactly as images.yaml does; its
     # build stage runs npm run build, npm test and npm run lint. The archive is
-    # not published.
+    # not published. Skipped when scope classifies the PR as docs-only.
     - name: verify
+      when:
+      - input: $(tasks.scope.results.RUN_VERIFY)
+        operator: in
+        values:
+        - 'true'
       taskRef:
         resolver: cluster
         params:
