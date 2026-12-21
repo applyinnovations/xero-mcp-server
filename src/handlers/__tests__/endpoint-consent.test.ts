@@ -127,6 +127,6 @@ it("the proposed full-tool target satisfies all documented exposed endpoint fami
   await expect(selected.authenticate(["accounting.invoices.read", "accounting.payments.read", "accounting.banktransactions.read",
     "accounting.manualjournals.read", "accounting.contacts.read", "accounting.settings.read",
     "accounting.reports.aged.read", "accounting.reports.balancesheet.read", "accounting.reports.profitandloss.read",
-    "accounting.reports.trialbalance.read", "payroll.employees.read", "payroll.settings.read", "payroll.timesheets.read"]))
+    "accounting.reports.trialbalance.read", "payroll.employees.read", "payroll.settings.read", "payroll.timesheets.read", "payroll.payruns.read"]))
     .resolves.toBeUndefined();
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CreateXeroTool } from "../../../helpers/create-xero-tool.js";
 import * as handlers from "../handlers/index.js";
+import ListPayRunsTool from "./list-pay-runs.tool.js";
 import { auTimesheetShape, auTimesheetLineSchema } from "../schemas.js";
 
 const Tool0 = CreateXeroTool({
@@ -275,6 +276,7 @@ const Tool10 = CreateXeroTool({
   },
 });
 export const auPayrollTools = Object.freeze([
+  ListPayRunsTool,
   Tool0,
   Tool1,
   Tool2,

@@ -5,7 +5,7 @@ export const supportedToolConsentScopes = [
   "accounting.manualjournals", "accounting.contacts", "accounting.settings",
   "accounting.reports.aged.read", "accounting.reports.balancesheet.read",
   "accounting.reports.profitandloss.read", "accounting.reports.trialbalance.read",
-  "payroll.employees.read", "payroll.settings.read", "payroll.timesheets",
+  "payroll.employees.read", "payroll.settings.read", "payroll.timesheets", "payroll.payruns.read",
 ] as const;
 
 const transactionScopes = new Set(["accounting.invoices", "accounting.payments", "accounting.banktransactions", "accounting.manualjournals"]);
@@ -31,7 +31,7 @@ export function xeroEndpointScopeOptions(domain: "accounting" | "payrollNZ" | "p
   if (domain === "payrollNZ") {
     base = ({ Employees: "payroll.employees", LeaveTypes: "payroll.settings", Timesheets: "payroll.timesheets" } as Record<string, string>)[resource];
   } else if (domain === "payrollAU") {
-    base = ({ Employees: "payroll.employees", PayItems: "payroll.settings", Timesheets: "payroll.timesheets" } as Record<string, string>)[resource];
+    base = ({ Employees: "payroll.employees", PayItems: "payroll.settings", PayRuns: "payroll.payruns", Timesheets: "payroll.timesheets" } as Record<string, string>)[resource];
   } else {
     if (resource === "Items") return ["accounting.invoices", "accounting.settings"].flatMap(scope => read ? [`${scope}.read`, scope] : [scope]);
     if (resource === "Reports") {

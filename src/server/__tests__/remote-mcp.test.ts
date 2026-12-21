@@ -263,8 +263,11 @@ it.each(["NZ", "AU"] as const)(
           );
           const tools = (await client.listTools()).tools;
           expect(tools).toHaveLength(
-            region === "NZ" ? (writable ? 54 : 28) : writable ? 51 : 25,
+            region === "NZ" ? (writable ? 54 : 28) : writable ? 52 : 26,
           );
+          const payRuns = tools.find((t) => t.name === "list-payroll-pay-runs");
+          if (region === "AU") expect(payRuns?.annotations?.readOnlyHint).toBe(true);
+          else expect(payRuns).toBeUndefined();
           expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
           expect(
             tools.filter((t) => !t.annotations?.readOnlyHint),
