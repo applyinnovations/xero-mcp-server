@@ -13,10 +13,22 @@ server processes for mixed payroll regions. A selected organisation must have th
 corresponding Xero payroll subscription and consent. Changing the environment
 variable cannot change the organisation's country, subscription or OAuth grant.
 
+## AU pay-run reconciliation
+
+`list-payroll-pay-runs` requires `payroll.payruns.read` and an explicit AU
+tenant. It returns at most one provider page, ordered by payment date, with
+period, scheduled payment date, run status, and aggregate wages, withholding,
+net pay, and accrued super. It does not return payslips or employee data.
+Follow `nextPage` when present. A posted run does not confirm a bank debit,
+STP submission or acceptance, super dispatch, or receipt by the fund. Match
+posted bank evidence separately, and use official STP and fund records for
+those respective statuses.
+
 ## Supported operations and contracts
 
-| Existing MCP tool | NZ | AU |
+| MCP tool | NZ | AU |
 | --- | --- | --- |
+| `list-payroll-pay-runs` | Not exposed | AU PayRuns 1.0, aggregate read only |
 | `list-payroll-employees` | Employees | AU Employees and AU field names |
 | `list-timesheets`, `get-timesheet` | NZ Timesheets | AU Timesheets 2.0 (`totalHours`, dated scalar-unit lines) |
 | `create-timesheet` | One NZ timesheet, payroll calendar, dated scalar-unit lines | One AU 2.0 timesheet, payroll calendar, dated scalar-unit lines, optional tracking item |
@@ -26,13 +38,13 @@ variable cannot change the organisation's country, subscription or OAuth grant.
 | `add-timesheet-line`, `update-timesheet-line`, `approve-timesheet`, `revert-timesheet`, `delete-timesheet` | Existing NZ behavior | AU Timesheets 2.0 line and lifecycle endpoints |
 
 The NZ module registers 14 payroll tools (8 reads and 6 mutations); AU registers
-11 (5 reads and the same 6 mutations). The three NZ employee-leave detail/setup/period
+12 (6 reads and the same 6 mutations). The three NZ employee-leave detail/setup/period
 tools are absent from AU tools/list and cannot be called. Unknown tool calls stop
 at MCP registration without authentication or provider requests. This describes
 this server's support; it does not claim those workflows are absent from Xero's AU API.
 
-With full resource access the total catalog is NZ 58 / AU 55. Company-only access
-exposes NZ 54 / AU 51 (reads 28 / 25, mutations 26 in both); connection access adds
+With full resource access the total catalog is NZ 58 / AU 56. Company-only access
+exposes NZ 54 / AU 52 (reads 28 / 26, mutations 26 in both); connection access adds
 up to four tools independently. Accounting tools and access annotations are preserved.
 Restart the server after changing the region; HTTP requests use the module selected
 at server construction. Changing the environment in a running process does not
@@ -79,30 +91,31 @@ NZ or another region is attempted.
 
 ## OAuth requirements
 
-| Operations in either region | Read consent alternatives | Mutation consent |
+| Operations | Read consent alternatives | Mutation consent |
 | --- | --- | --- |
 | Employees, employee leave balances; NZ employee leave details/setup/periods | `payroll.employees.read` or `payroll.employees` | No employee mutation tools |
 | NZ LeaveTypes / AU PayItems | `payroll.settings.read` or `payroll.settings` | No settings mutation tools |
+| AU PayRuns | `payroll.payruns.read` (existing `payroll.payruns` also satisfies reads) | No pay-run mutation tools |
 | Timesheet reads | `payroll.timesheets.read` or `payroll.timesheets` | `payroll.timesheets` for creation, line updates and lifecycle mutations in both regions |
 
-These are the same payroll scope families in both regions. No payrun, payslip or
-employee-write scope is needed for the implemented AU reads. The environment
-variable neither requests scopes nor renews consent. Existing shared authentication,
+No payslip or employee-write scope is needed. Selecting the region neither
+requests scopes nor renews consent. Existing shared authentication,
 tenant selection, request authorization and company write policy remain in force.
-The shared request gate checks AU `Employees`, `PayItems` and `Timesheets`
+The shared request gate checks AU `Employees`, `PayItems`, `PayRuns` and `Timesheets`
 using the same resolver as NZ and accounting. Both the SDK and the AU 2.0 adapter
 reuse tenant authentication, connected-tenant checks, allowlists, request and
 company write policy, and endpoint consent. The adapter fixes the provider origin
 and disables redirects so bearer credentials cannot follow a redirect. Read/manage alternatives are
 accepted for reads; `payroll.timesheets.read` cannot authorize mutations. Static
-bearer setups without scope metadata remain provider-authoritative.
+bearer setups without scope metadata remain provider-authoritative for existing
+tools. The new pay-run tool requires verified read consent.
 Review any scope expansion and owner consent separately; source changes do not
 perform OAuth or alter persisted permissions.
 
 ## Official contracts
 
 Implementation retains the locked `xero-node` 13.3.0 dependency. AU Employees and
-PayItems use that SDK's `https://api.xero.com/payroll.xro/1.0` contracts. AU
+PayItems and PayRuns use that SDK's `https://api.xero.com/payroll.xro/1.0` contracts. AU
 Timesheets use a narrow typed adapter for the official AU 2.0 contract at
 `https://api.xero.com/payroll.xro/2.0`. NZ uses its existing SDK at the same 2.0
 prefix; matching prefixes do not make its models or API client the AU implementation.
@@ -110,7 +123,7 @@ AU SDK Timesheets 1.0 calls are explicitly disabled in the shared request hook.
 
 Xero deprecates AU Timesheets 1.0 and retires it on **1 November 2027**, recommending
 2.0 for new integrations. This notice applies to Timesheets; the current AU
-Employees and PayItems contracts remain at 1.0. The official published Node SDK
+Employees, PayItems and PayRuns contracts remain at 1.0. The official published Node SDK
 20.0.0 still exposes only AU 1.0, so a broad dependency upgrade does not provide
 the AU 2.0 client. The adapter avoids unrelated SDK/accounting changes. Its scope
 is the existing MCP timesheet operations; AU 2.0's additional delete-line endpoint

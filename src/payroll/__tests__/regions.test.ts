@@ -1094,3 +1094,81 @@ it.each([
     );
   },
 );
+
+describe("AU pay-run bank reconciliation", () => {
+  const tool = (selected: TenantXeroClient) =>
+    ToolCatalog()
+      .map((build) => build({ tenantClientFactory: () => selected }))
+      .find((entry) => entry.name === "list-payroll-pay-runs")!;
+
+  it("returns aggregates only from the AU GET PayRuns endpoint", async () => {
+    await fixture(
+      "AU",
+      async (selected, requests) => {
+        const response = await tool(selected).handler(
+          { tenantId: tenant, page: 1 },
+          {} as never,
+        );
+        expect(response).not.toHaveProperty("isError", true);
+        const encoded = JSON.stringify(response);
+        expect(encoded).not.toContain("PRIVATE_FIXTURE");
+        expect(encoded).not.toContain(employee);
+        expect(encoded).not.toContain("stp");
+        const { content } = response as { content: { text: string }[] };
+        expect(JSON.parse(content[0].text)).toEqual({
+          currency: "AUD",
+          payRuns: [
+            {
+              payRunId: sheet,
+              periodStart: "2025-04-01",
+              periodEnd: "2025-04-30",
+              paymentDate: "2025-04-30",
+              payRunStatus: "POSTED",
+              grossWages: 3400,
+              paygWithheld: 420,
+              netPay: 2980,
+              accruedSuper: 408,
+            },
+          ],
+          nextPage: null,
+        });
+        expect(requests).toMatchObject([
+          { method: "GET", path: "/payroll.xro/1.0/PayRuns", tenant },
+        ]);
+      },
+      () => ({
+        body: {
+          PayRuns: [
+            {
+              PayrollCalendarID: tenant,
+              PayRunID: sheet,
+              PayRunPeriodStartDate: "2025-04-01",
+              PayRunPeriodEndDate: "2025-04-30",
+              PaymentDate: `/Date(${Date.parse("2025-04-30")}+0000)/`,
+              PayRunStatus: "POSTED",
+              Wages: 3400,
+              Tax: 420,
+              NetPay: 2980,
+              Super: 408,
+              PayslipMessage: "PRIVATE_FIXTURE",
+              Payslips: [{ EmployeeID: employee }],
+            },
+          ],
+        },
+      }),
+      "payroll.payruns.read",
+    );
+  });
+
+  it("explains absent consent before requesting the provider endpoint", async () => {
+    await fixture("AU", async (selected, requests) => {
+      const result = await tool(selected).handler(
+        { tenantId: tenant, page: 1 },
+        {} as never,
+      );
+      expect(result).toHaveProperty("isError", true);
+      expect(JSON.stringify(result)).toContain("payroll.payruns.read");
+      expect(requests).toHaveLength(0);
+    });
+  });
+});

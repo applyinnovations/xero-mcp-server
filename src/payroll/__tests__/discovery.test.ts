@@ -58,12 +58,15 @@ it.each(["NZ", "AU"] as const)(
       expect(tools.map((t) => t.name).sort()).toEqual(
         definitions.map((t) => t.name).sort(),
       );
-      expect(tools).toHaveLength(region === "NZ" ? 58 : 55);
+      expect(tools).toHaveLength(region === "NZ" ? 58 : 56);
       expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
       for (const tool of tools)
         expect(tool.annotations?.readOnlyHint).toBe(
           definitions.find((d) => d.name === tool.name)!.access === "read",
         );
+      const payRuns = tools.find((t) => t.name === "list-payroll-pay-runs");
+      if (region === "AU") expect(payRuns?.annotations?.readOnlyHint).toBe(true);
+      else expect(payRuns).toBeUndefined();
       const create = tools.find((t) => t.name === "create-timesheet")!;
       expect(create.description).toContain(
         region === "NZ" ? "New Zealand" : "Australian",
@@ -109,7 +112,7 @@ it.each(["NZ", "AU"] as const)(
   "keeps %s registration permissions independent of regional selection",
   (region) => {
     const payroll = selectPayrollModule(region);
-    const expected = { NZ: [28, 54, 58], AU: [25, 51, 55] }[region];
+    const expected = { NZ: [28, 54, 58], AU: [26, 52, 56] }[region];
     for (const [index, access] of [
       { company: ["read"], connection: [] },
       { company: ["read", "write"], connection: [] },

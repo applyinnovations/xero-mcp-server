@@ -13,6 +13,20 @@ export class AuPayrollClient {
       tenant.authorizePayrollRequest("AU", method, path),
     );
   }
+  async payRuns(page: number) {
+    await this.tenant.authenticate(["payroll.payruns.read"]);
+    const { body } = await this.tenant.payrollAUApi.getPayRuns(
+      this.tenant.tenantId,
+      undefined,
+      undefined,
+      "PaymentDate DESC",
+      page,
+      getClientHeaders(),
+    );
+    if (!Array.isArray(body.payRuns))
+      throw new Error("AU pay-run response did not contain a pay-run list");
+    return body.payRuns;
+  }
   async employees() {
     await this.tenant.authenticate();
     return (
