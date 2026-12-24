@@ -6,8 +6,8 @@
 #   (running verify) on mixed, code-to-docs rename, or uncertain diffs.
 # - verify builds the Dockerfile in clone mode (pod-local emptyDir checkout,
 #   basic-auth isolated to the central clone step) exactly as images.yaml does,
-#   with no publishing credentials. The archive is not published (written to
-#   pod-local emptyDir). Zero PVCs so every PR run unpins across workers.
+#   with no publishing credentials. CHECK_ONLY skips the unused
+#   archive export. The check uses no PVC.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -46,7 +46,6 @@ spec:
       type: string
     workspaces:
     - name: basic-auth
-    - name: artifacts
     tasks:
     # Scan the public PR revision in parallel without the build credentials.
     - name: secret-scan
@@ -166,17 +165,15 @@ spec:
         - {name: name, value: dockerfile-build-v1}
         - {name: namespace, value: tekton-buildkit}
       params:
+      - name: CHECK_ONLY
+        value: "true"
       - name: URL
         value: https://github.com/applyinnovations/xero-mcp-server.git
       - name: REVISION
         value: $(params.revision)
       workspaces:
       - {name: basic-auth, workspace: basic-auth}
-      - {name: artifacts, workspace: artifacts}
   workspaces:
   - name: basic-auth
     secret:
       secretName: '{{ git_auth_secret }}'
-  # PR runs do not publish the archive; keep it pod-local on emptyDir.
-  - name: artifacts
-    emptyDir: {}
